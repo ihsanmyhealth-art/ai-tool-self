@@ -171,8 +171,6 @@ jobs:
 
           test -x "$GRADLE_BIN"
 
-          # Generate wrapper in an isolated project to avoid
-          # evaluating Android build scripts with the runner's Gradle.
           mkdir -p /tmp/gradle-wrapper-project
 
           printf "rootProject.name = 'wrapper-bootstrap'\n" \
@@ -202,6 +200,25 @@ jobs:
           ./gradlew --version
 
           echo "Gradle Wrapper ready."
+
+      # 6b. Native third-party dependencies
+      - name: Fetch C++ third-party dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          THIRD_PARTY_DIR="app/src/main/cpp/third_party"
+          mkdir -p "$THIRD_PARTY_DIR"
+
+          if [[ ! -d "$THIRD_PARTY_DIR/llama.cpp/.git" && -z "$(ls -A "$THIRD_PARTY_DIR/llama.cpp" 2>/dev/null || true)" ]]; then
+            rm -rf "$THIRD_PARTY_DIR/llama.cpp"
+            git clone --depth 1 https://github.com/ggml-org/llama.cpp.git "$THIRD_PARTY_DIR/llama.cpp"
+          fi
+
+          if [[ ! -d "$THIRD_PARTY_DIR/whisper.cpp/.git" && -z "$(ls -A "$THIRD_PARTY_DIR/whisper.cpp" 2>/dev/null || true)" ]]; then
+            rm -rf "$THIRD_PARTY_DIR/whisper.cpp"
+            git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git "$THIRD_PARTY_DIR/whisper.cpp"
+          fi
 
       # 7. Build debug APK
       - name: Build Debug APK
