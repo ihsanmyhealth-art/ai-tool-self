@@ -80,9 +80,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p gradle/wrapper
-          if [ ! -s gradle/wrapper/gradle-wrapper.jar ]; then
-            echo "Downloading official Gradle 8.9 wrapper JAR..."
-            curl -fsSL "https://raw.githubusercontent.com/gradle/gradle/v8.9.0/gradle/wrapper/gradle-wrapper.jar" -o gradle/wrapper/gradle-wrapper.jar
+          if [ ! -s gradle/wrapper/gradle-wrapper.jar ] || ! unzip -tq gradle/wrapper/gradle-wrapper.jar >/dev/null 2>&1; then
+            echo "Provisioning valid Gradle 8.9 wrapper JAR..."
+            TMP_DIR="$(mktemp -d)"
+            curl -fsSL "https://services.gradle.org/distributions/gradle-8.9-bin.zip" -o "$TMP_DIR/gradle-8.9-bin.zip"
+            unzip -q "$TMP_DIR/gradle-8.9-bin.zip" -d "$TMP_DIR"
+            WRAPPER_SRC="$(find "$TMP_DIR/gradle-8.9/lib" -maxdepth 1 -name 'gradle-wrapper-*.jar' | head -n 1)"
+            test -n "$WRAPPER_SRC"
+            cp "$WRAPPER_SRC" gradle/wrapper/gradle-wrapper.jar
+            rm -rf "$TMP_DIR"
           fi
 
       - name: Build debug APK
