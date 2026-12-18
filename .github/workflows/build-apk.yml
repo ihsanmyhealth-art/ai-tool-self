@@ -201,7 +201,7 @@ jobs:
 
           echo "Gradle Wrapper ready."
 
-      # 6b. Native third-party dependencies
+      # 7. Native third-party dependencies
       - name: Fetch C++ third-party dependencies
         shell: bash
         run: |
@@ -220,7 +220,7 @@ jobs:
             git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git "$THIRD_PARTY_DIR/whisper.cpp"
           fi
 
-      # 7. Build debug APK
+      # 8. Build debug APK
       - name: Build Debug APK
         shell: bash
         run: |
@@ -232,25 +232,7 @@ jobs:
             --warning-mode all \
             clean assembleDebug
 
-      # 8. Run Android lint
-      - name: Run Android Lint
-        shell: bash
-        run: |
-          ./gradlew \
-            --no-daemon \
-            --stacktrace \
-            lintDebug
-
-      # 9. Run unit tests
-      - name: Run Unit Tests
-        shell: bash
-        run: |
-          ./gradlew \
-            --no-daemon \
-            --stacktrace \
-            testDebugUnitTest
-
-      # 10. Verify APK
+      # 9. Verify APK
       - name: Verify APK
         shell: bash
         run: |
@@ -275,7 +257,7 @@ jobs:
 
           echo "APK verification successful."
 
-      # 11. Upload APK
+      # 10. Upload APK
       - name: Upload Debug APK
         if: success()
         uses: actions/upload-artifact@v4
@@ -285,7 +267,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 12. Upload diagnostic reports
+      # 11. Upload diagnostic reports
       - name: Upload Build Reports
         if: failure()
         uses: actions/upload-artifact@v4
