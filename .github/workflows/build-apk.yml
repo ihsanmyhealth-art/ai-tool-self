@@ -134,7 +134,9 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-          echo " Gradle Wrapper
+          echo "Android SDK installed."
+
+      # 6. Gradle Wrapper
       - name: Repair Gradle Wrapper
         shell: bash
         run: |
