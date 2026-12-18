@@ -16,6 +16,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Ensure Android project files are extracted in repository root
+        run: |
+          set -euo pipefail
+          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
+            if [ -f LocalCompanion-Android.zip ]; then
+              echo "settings.gradle.kts not found at root; extracting LocalCompanion-Android.zip..."
+              unzip -oq LocalCompanion-Android.zip -d .
+            else
+              echo "::error::Repository root is missing settings.gradle.kts and app/. Extract LocalCompanion-Android.zip into the repository root and commit all files."
+              ls -la
+              exit 1
+            fi
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -62,19 +76,14 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-      - name: Ensure Gradle wrapper JAR exists if missing
+      - name: Ensure Gradle wrapper JAR exists
         run: |
           set -euo pipefail
-          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
-            echo "gradle-wrapper.jar missing; provisioning via gradle wrapper task"
-            gradle wrapper --gradle-version 8.9 --distribution-type bin
+          mkdir -p gradle/wrapper
+          if [ ! -s gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "Downloading official Gradle 8.9 wrapper JAR..."
+            curl -fsSL "https://raw.githubusercontent.com/gradle/gradle/v8.9.0/gradle/wrapper/gradle-wrapper.jar" -o gradle/wrapper/gradle-wrapper.jar
           fi
-
-      - name: Verify native source pins (documenting upstream integration)
-        run: |
-          set -euo pipefail
-          echo "llama.cpp reference pin: ggml-org/llama.cpp (verify commit hash in README.md)"
-          echo "whisper.cpp reference pin: ggml-org/whisper.cpp (verify commit hash in README.md)"
 
       - name: Build debug APK
         run: |
