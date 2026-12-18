@@ -1,74 +1,61 @@
 name: Build Android APK
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Ensure Android project files are extracted in repository root
+      - name: Extract Android project
+        shell: bash
         run: |
           set -euo pipefail
-          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
-            if [ -f LocalCompanion-Android.zip ]; then
-              echo "settings.gradle.kts not found at root; extracting LocalCompanion-Android.zip..."
+
+          if [[ ! -f settings.gradle.kts && ! -f settings.gradle ]]; then
+            if [[ -f LocalCompanion-Android.zip ]]; then
               unzip -oq LocalCompanion-Android.zip -d .
             else
-              echo "::error::Repository root is missing settings.gradle.kts and app/. Extract LocalCompanion-Android.zip into the repository root and commit all files."
-              ls -la
+              echo "::error::Android project not found."
               exit 1
             fi
           fi
 
-      - name: Set up JDK 17
+          test -f settings.gradle.kts || test -f settings.gradle
+          test -d app
+
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Setup Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Install Android SDK command-line tools, SDK, NDK, and CMake
+      - name: Install Android SDK components
+        shell: bash
         run: |
           set -euo pipefail
+
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          mkdir -p "$SDK_ROOT/cmdline-tools"
-
-          if ! command -v sdkmanager >/dev/null 2>&1; then
-            for candidate in "$SDK_ROOT/cmdline-tools/latest/bin" "$SDK_ROOT/cmdline-tools/bin" "$ANDROID_HOME/cmdline-tools/latest/bin"; do
-              if [ -x "$candidate/sdkmanager" ]; then
-                export PATH="$candidate:$PATH"
-                break
-              fi
-            done
-          fi
-
-          if ! command -v sdkmanager >/dev/null 2>&1; then
-            CMDLINE_ZIP="/tmp/commandlinetools-linux.zip"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$CMDLINE_ZIP"
-            unzip -q "$CMDLINE_ZIP" -d "$SDK_ROOT/cmdline-tools-tmp"
-            rm -rf "$SDK_ROOT/cmdline-tools/latest"
-            mv "$SDK_ROOT/cmdline-tools-tmp/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
-            rm -rf "$SDK_ROOT/cmdline-tools-tmp" "$CMDLINE_ZIP"
-            export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
-          fi
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
-          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses || true
+
           sdkmanager --sdk_root="$SDK_ROOT" \
             "platform-tools" \
             "platforms;android-35" \
@@ -76,30 +63,73 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-      - name: Ensure Gradle wrapper JAR exists
+      - name: Repair Gradle Wrapper
+        shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p gradle/wrapper
-          if [ ! -s gradle/wrapper/gradle-wrapper.jar ] || ! unzip -tq gradle/wrapper/gradle-wrapper.jar >/dev/null 2>&1; then
-            echo "Provisioning valid Gradle 8.9 wrapper JAR..."
-            TMP_DIR="$(mktemp -d)"
-            curl -fsSL "https://services.gradle.org/distributions/gradle-8.9-bin.zip" -o "$TMP_DIR/gradle-8.9-bin.zip"
-            unzip -q "$TMP_DIR/gradle-8.9-bin.zip" -d "$TMP_DIR"
-            WRAPPER_SRC="$(find "$TMP_DIR/gradle-8.9/lib" -maxdepth 1 -name 'gradle-wrapper-*.jar' | head -n 1)"
-            test -n "$WRAPPER_SRC"
-            cp "$WRAPPER_SRC" gradle/wrapper/gradle-wrapper.jar
-            rm -rf "$TMP_DIR"
-          fi
+
+          cat > gradle/wrapper/gradle-wrapper.properties <<'EOF'
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-bin.zip
+          networkTimeout=10000
+          validateDistributionUrl=true
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
+
+          curl -fsSL \
+            https://services.gradle.org/distributions/gradle-8.9-bin.zip \
+            -o /tmp/gradle-8.9-bin.zip
+
+          unzip -q /tmp/gradle-8.9-bin.zip -d /tmp
+
+          /tmp/gradle-8.9/bin/gradle wrapper \
+            --gradle-version 8.9 \
+            --distribution-type bin
+
+          chmod +x gradlew
+
+          ./gradlew --version
 
       - name: Build debug APK
+        shell: bash
         run: |
           set -euo pipefail
-          chmod +x gradlew
-          ./gradlew --no-daemon clean assembleDebug lintDebug testDebugUnitTest
 
-      - name: Upload APK artifact
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            clean assembleDebug
+
+      - name: Run lint
+        shell: bash
+        run: |
+          ./gradlew --no-daemon lintDebug
+
+      - name: Run unit tests
+        shell: bash
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: LocalCompanion-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: LocalCompanion-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload diagnostic reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-reports
+          path: |
+            **/build/reports/**
+            **/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
